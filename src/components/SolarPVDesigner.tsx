@@ -1,38 +1,14 @@
 'use client';
 
 import React, { useState, useMemo, useCallback } from 'react';
-import { Sun, Zap, DollarSign, MapPin, Settings, BarChart3, Calculator } from 'lucide-react';
+import { Sun, Zap, DollarSign, MapPin, Settings, BarChart3, Calculator, Cog, Thermometer } from 'lucide-react';
+import { moduleDatabase, inverterDatabase, pvSystemSimulation } from '../data/pvsystData';
+import { lossCalculations } from '../lib/lossCalculations';
+import type { Module as PVModule, Inverter as PVInverter } from '../data/pvsystData';
 
-type PanelType = 'mono-perc-400' | 'poly-330' | 'mono-perc-550' | 'bifacial-450';
-type InverterType = 'string-5kw' | 'string-10kw' | 'micro-300' | 'hybrid-8kw';
+type PanelType = 'jkm-305m-60v' | 'mono-perc-400' | 'poly-330' | 'mono-perc-550' | 'bifacial-450';
+type InverterType = 'sma-tripower-25000tl-30' | 'string-5kw' | 'string-10kw' | 'micro-300' | 'hybrid-8kw';
 type SystemType = 'grid-tied' | 'off-grid' | 'hybrid';
-
-interface Panel {
-  name: string;
-  power: number;
-  efficiency: number;
-  area: number;
-}
-
-interface Inverter {
-  name: string;
-  capacity: number;
-  efficiency: number;
-}
-
-const panelDatabase: Record<PanelType, Panel> = {
-  'mono-perc-400': { name: 'Mono PERC 400W', power: 400, efficiency: 20.5, area: 1.95 },
-  'poly-330': { name: 'Polycrystalline 330W', power: 330, efficiency: 17.0, area: 1.94 },
-  'mono-perc-550': { name: 'Mono PERC 550W', power: 550, efficiency: 21.2, area: 2.59 },
-  'bifacial-450': { name: 'Bifacial 450W', power: 450, efficiency: 20.8, area: 2.16 }
-};
-
-const inverterDatabase: Record<InverterType, Inverter> = {
-  'string-5kw': { name: 'String Inverter 5kW', capacity: 5000, efficiency: 97.5 },
-  'string-10kw': { name: 'String Inverter 10kW', capacity: 10000, efficiency: 98.0 },
-  'micro-300': { name: 'Microinverter 300W', capacity: 300, efficiency: 96.5 },
-  'hybrid-8kw': { name: 'Hybrid Inverter 8kW', capacity: 8000, efficiency: 97.0 }
-};
 
 const monthlyIrradiance = [5.2, 5.8, 6.1, 6.3, 5.9, 5.4, 5.3, 5.5, 5.6, 5.8, 5.5, 5.1];
 
@@ -56,6 +32,15 @@ const SolarPVDesigner = () => {
     losses: 14
   });
 
+  const [environmentalData, setEnvironmentalData] = useState({
+    ambientTemp: 28, // °C
+    windSpeed: 2.5, // m/s
+    soiling: 3.0, // %
+    systemAge: 1 // years
+  });
+
+  const [advancedMode, setAdvancedMode] = useState(false);
+
   const [financial, setFinancial] = useState({
     systemCost: 200000,
     installationCost: 50000,
@@ -72,47 +57,92 @@ const SolarPVDesigner = () => {
   }, [location.latitude]);
 
   const calculations = useMemo(() => {
-    const panel = panelDatabase[systemConfig.panelModel];
-    const inverter = inverterDatabase[systemConfig.inverterModel];
+    const selectedModule = moduleDatabase[systemConfig.panelModel];
+    const selectedInverter = inverterDatabase[systemConfig.inverterModel];
 
-    const systemSizeDC = (panel.power * systemConfig.numPanels) / 1000;
-    const totalArea = panel.area * systemConfig.numPanels;
+    const systemSizeDC = (selectedModule.power * systemConfig.numPanels) / 1000;
+    const totalArea = selectedModule.area * systemConfig.numPanels;
 
-    const tiltFactor = 1 + (Math.cos((systemConfig.tilt - Math.abs(location.latitude)) * Math.PI / 180) - 1) * 0.15;
-    const azimuthDeviation = Math.abs(systemConfig.azimuth - 180);
-    const azimuthFactor = 1 - (azimuthDeviation / 180) * 0.15;
+    // Advanced irradiance calculation using PVsyst methodology
+    const baseIrradiance = calculateIrradiance();
+    const tiltedIrradiance = lossCalculations.calculateTiltedIrradiance(
+      baseIrradiance,
+      systemConfig.tilt,
+      systemConfig.azimuth,
+      location.latitude
+    );
 
-    const dailyIrradiance = calculateIrradiance() * tiltFactor * azimuthFactor;
+    const dailyIrradiance = tiltedIrradiance;
     const annualIrradiance = dailyIrradiance * 365;
 
-    const systemLosses = systemConfig.losses / 100;
-    const inverterEfficiency = inverter.efficiency / 100;
-    const performanceRatio = (1 - systemLosses) * inverterEfficiency;
+    // Advanced loss calculations
+    const calculationInputs = {
+      irradiance: 1000, // Standard test conditions for loss calculations
+      ambientTemp: environmentalData.ambientTemp,
+      windSpeed: environmentalData.windSpeed,
+      incidenceAngle: 0, // Assume optimal for simplicity
+      systemAge: environmentalData.systemAge
+    };
 
-    const annualProduction = systemSizeDC * annualIrradiance * performanceRatio;
-    const monthlyProduction = monthlyIrradiance.map(irr => systemSizeDC * irr * 30 * performanceRatio);
+    // Create simulation data based on current settings
+    const currentSimulation = {
+      ...pvSystemSimulation,
+      arrayLosses: {
+        ...pvSystemSimulation.arrayLosses,
+        soiling: { ...pvSystemSimulation.arrayLosses.soiling, lossFraction: environmentalData.soiling },
+        moduleAverageDegradation: {
+          ...pvSystemSimulation.arrayLosses.moduleAverageDegradation,
+          yearNumber: environmentalData.systemAge
+        }
+      }
+    };
 
-    const specificYield = annualProduction / systemSizeDC;
+    // Calculate energy production using PVsyst methodology
+    const energyProduction = lossCalculations.calculateEnergyProduction(
+      systemSizeDC,
+      annualIrradiance,
+      currentSimulation,
+      selectedModule,
+      calculationInputs
+    );
 
+    const annualProduction = energyProduction.annualProduction;
+    const specificYield = energyProduction.specificYield;
+    const performanceRatio = energyProduction.performanceRatio;
+    const lossBreakdown = energyProduction.lossBreakdown;
+
+    // Monthly production using advanced calculations
+    const monthlyProduction = monthlyIrradiance.map(irr => {
+      const monthlyInputs = { ...calculationInputs, irradiance: irr * 1000 / 5.5 };
+      const monthlyEnergy = lossCalculations.calculateEnergyProduction(
+        systemSizeDC,
+        irr * 30,
+        currentSimulation,
+        selectedModule,
+        monthlyInputs
+      );
+      return monthlyEnergy.annualProduction / 365 * 30;
+    });
+
+    // Financial calculations using advanced methodology
     const totalSystemCost = financial.systemCost + financial.installationCost;
-    const annualSavings = annualProduction * financial.electricityRate;
-    const simplePayback = totalSystemCost / annualSavings;
+    const financialMetrics = lossCalculations.calculateFinancialMetrics(
+      annualProduction,
+      totalSystemCost,
+      financial.electricityRate,
+      financial.escalationRate,
+      financial.discountRate,
+      0.4, // 0.4% annual degradation
+      25
+    );
 
-    let npv = -totalSystemCost;
-    for (let year = 1; year <= 25; year++) {
-      const yearlyRate = financial.electricityRate * Math.pow(1 + financial.escalationRate / 100, year - 1);
-      const degradation = Math.pow(0.995, year - 1);
-      const yearlyProduction = annualProduction * degradation;
-      const yearlySavings = yearlyProduction * yearlyRate;
-      npv += yearlySavings / Math.pow(1 + financial.discountRate / 100, year);
-    }
-
-    const roi = (npv / totalSystemCost) * 100;
-    const totalSavings25Years = Array.from({length: 25}, (_, year) => {
-      const yearlyRate = financial.electricityRate * Math.pow(1 + financial.escalationRate / 100, year);
-      const degradation = Math.pow(0.995, year);
-      return annualProduction * degradation * yearlyRate;
-    }).reduce((a, b) => a + b, 0);
+    // Cell temperature calculation
+    const cellTemperature = lossCalculations.calculateCellTemperature(
+      environmentalData.ambientTemp,
+      1000,
+      selectedModule.noct,
+      environmentalData.windSpeed
+    );
 
     return {
       systemSizeDC,
@@ -124,24 +154,45 @@ const SolarPVDesigner = () => {
       monthlyProduction,
       specificYield,
       totalSystemCost,
-      annualSavings,
-      simplePayback,
-      npv,
-      roi,
-      totalSavings25Years,
-      inverterSizeRatio: systemSizeDC / (inverter.capacity / 1000)
+      annualSavings: financialMetrics.firstYearSavings,
+      simplePayback: financialMetrics.simplePayback,
+      npv: financialMetrics.npv,
+      roi: financialMetrics.roi,
+      totalSavings25Years: financialMetrics.totalSavings,
+      inverterSizeRatio: systemSizeDC / (selectedInverter.power / 1000),
+      lossBreakdown,
+      cellTemperature,
+      financialMetrics,
+      module: selectedModule,
+      inverter: selectedInverter
     };
-  }, [location, systemConfig, financial, calculateIrradiance]);
+  }, [location, systemConfig, financial, environmentalData, calculateIrradiance]);
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 to-green-50 p-6">
       <div className="max-w-7xl mx-auto">
         <div className="bg-white rounded-lg shadow-lg p-6 mb-6">
-          <div className="flex items-center gap-3 mb-2">
-            <Sun className="w-10 h-10 text-yellow-500" />
-            <h1 className="text-3xl font-bold text-gray-800">Solar PV System Designer</h1>
+          <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center gap-3">
+              <Sun className="w-10 h-10 text-yellow-500" />
+              <div>
+                <h1 className="text-3xl font-bold text-gray-800">Solar PV System Designer</h1>
+                <p className="text-gray-600">Professional photovoltaic system design and analysis tool</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={advancedMode}
+                  onChange={(e) => setAdvancedMode(e.target.checked)}
+                  className="rounded"
+                />
+                <Cog className="w-4 h-4" />
+                Advanced Mode
+              </label>
+            </div>
           </div>
-          <p className="text-gray-600">Professional photovoltaic system design and analysis tool</p>
         </div>
 
         <div className="bg-white rounded-lg shadow-lg mb-6">
@@ -151,6 +202,7 @@ const SolarPVDesigner = () => {
               { id: 'system', label: 'System Design', icon: Settings },
               { id: 'production', label: 'Energy Production', icon: Zap },
               { id: 'financial', label: 'Financial', icon: DollarSign },
+              ...(advancedMode ? [{ id: 'losses', label: 'Loss Analysis', icon: Thermometer }] : []),
               { id: 'results', label: 'Results', icon: BarChart3 }
             ].map(tab => (
               <button
@@ -257,9 +309,9 @@ const SolarPVDesigner = () => {
                     onChange={(e) => setSystemConfig({...systemConfig, panelModel: e.target.value as PanelType})}
                     className="w-full px-3 py-2 border rounded-lg"
                   >
-                    {Object.entries(panelDatabase).map(([key, panel]) => (
+                    {Object.entries(moduleDatabase).map(([key, module]) => (
                       <option key={key} value={key}>
-                        {panel.name} - {panel.power}W
+                        {module.name} - {module.power}W
                       </option>
                     ))}
                   </select>
@@ -500,6 +552,159 @@ const SolarPVDesigner = () => {
                       <div className="text-3xl font-bold text-green-600">
                         {calculations.roi.toFixed(1)}%
                       </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'losses' && advancedMode && (
+              <div className="space-y-6">
+                <h2 className="text-2xl font-bold text-gray-800 flex items-center gap-2">
+                  <Thermometer className="w-6 h-6" />
+                  Advanced Loss Analysis
+                </h2>
+
+                <div className="grid grid-cols-2 gap-4 mb-6">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Ambient Temperature: {environmentalData.ambientTemp}°C
+                    </label>
+                    <input
+                      type="range"
+                      min="15"
+                      max="45"
+                      value={environmentalData.ambientTemp}
+                      onChange={(e) => setEnvironmentalData({...environmentalData, ambientTemp: parseInt(e.target.value)})}
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Wind Speed: {environmentalData.windSpeed} m/s
+                    </label>
+                    <input
+                      type="range"
+                      min="0"
+                      max="10"
+                      step="0.5"
+                      value={environmentalData.windSpeed}
+                      onChange={(e) => setEnvironmentalData({...environmentalData, windSpeed: parseFloat(e.target.value)})}
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Soiling Loss: {environmentalData.soiling}%
+                    </label>
+                    <input
+                      type="range"
+                      min="0"
+                      max="10"
+                      step="0.1"
+                      value={environmentalData.soiling}
+                      onChange={(e) => setEnvironmentalData({...environmentalData, soiling: parseFloat(e.target.value)})}
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      System Age: {environmentalData.systemAge} years
+                    </label>
+                    <input
+                      type="range"
+                      min="1"
+                      max="25"
+                      value={environmentalData.systemAge}
+                      onChange={(e) => setEnvironmentalData({...environmentalData, systemAge: parseInt(e.target.value)})}
+                      className="w-full"
+                    />
+                  </div>
+                </div>
+
+                <div className="bg-red-50 border border-red-200 p-4 rounded-lg">
+                  <h3 className="font-semibold text-red-800 mb-3">Loss Breakdown Analysis</h3>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <div className="flex justify-between">
+                        <span className="text-sm">Soiling Loss:</span>
+                        <span className="font-semibold">{calculations.lossBreakdown.soiling.toFixed(1)}%</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-sm">Thermal Loss:</span>
+                        <span className="font-semibold">{calculations.lossBreakdown.thermal.toFixed(1)}%</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-sm">DC Wiring:</span>
+                        <span className="font-semibold">{calculations.lossBreakdown.wiring.toFixed(1)}%</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-sm">Module Quality:</span>
+                        <span className="font-semibold">{calculations.lossBreakdown.moduleLoss.toFixed(1)}%</span>
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      <div className="flex justify-between">
+                        <span className="text-sm">Module Mismatch:</span>
+                        <span className="font-semibold">{calculations.lossBreakdown.mismatch.toFixed(1)}%</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-sm">String Mismatch:</span>
+                        <span className="font-semibold">{calculations.lossBreakdown.stringMismatch.toFixed(1)}%</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-sm">Degradation:</span>
+                        <span className="font-semibold">{calculations.lossBreakdown.degradation.toFixed(1)}%</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-sm">Inverter Loss:</span>
+                        <span className="font-semibold">{calculations.lossBreakdown.inverterLoss.toFixed(1)}%</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="mt-4 pt-4 border-t border-red-300">
+                    <div className="flex justify-between text-lg font-bold">
+                      <span>Total System Losses:</span>
+                      <span className="text-red-700">{calculations.lossBreakdown.total.toFixed(1)}%</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-blue-50 border border-blue-200 p-4 rounded-lg">
+                  <h3 className="font-semibold text-blue-800 mb-3">Operating Conditions</h3>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <div className="text-sm text-gray-600">Cell Temperature</div>
+                      <div className="text-2xl font-bold text-blue-700">{calculations.cellTemperature.toFixed(1)}°C</div>
+                    </div>
+                    <div>
+                      <div className="text-sm text-gray-600">Module Technology</div>
+                      <div className="text-lg font-semibold text-blue-700">{calculations.module.technology}</div>
+                    </div>
+                    <div>
+                      <div className="text-sm text-gray-600">Temperature Coefficient</div>
+                      <div className="text-lg font-semibold text-blue-700">{calculations.module.tempCoeffPower}%/°C</div>
+                    </div>
+                    <div>
+                      <div className="text-sm text-gray-600">NOCT Rating</div>
+                      <div className="text-lg font-semibold text-blue-700">{calculations.module.noct}°C</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-green-50 border border-green-200 p-4 rounded-lg">
+                  <h3 className="font-semibold text-green-800 mb-3">Performance Metrics</h3>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <div className="text-sm text-gray-600">Performance Ratio</div>
+                      <div className="text-3xl font-bold text-green-700">{calculations.lossBreakdown.performanceRatio.toFixed(1)}%</div>
+                    </div>
+                    <div>
+                      <div className="text-sm text-gray-600">System Efficiency</div>
+                      <div className="text-3xl font-bold text-green-700">{(calculations.performanceRatio / 100 * calculations.module.efficiency).toFixed(1)}%</div>
                     </div>
                   </div>
                 </div>

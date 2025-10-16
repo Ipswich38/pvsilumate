@@ -1,9 +1,10 @@
 # Solar PV System Designer
 
-A professional photovoltaic system design and analysis tool built with Next.js and React. This application provides comprehensive solar system modeling capabilities including energy production calculations, financial analysis, and system optimization.
+A professional photovoltaic system design and analysis tool built with Next.js and React. This application provides comprehensive solar system modeling capabilities including energy production calculations, financial analysis, and system optimization using **PVsyst-grade calculation methodologies**.
 
-## Features
+## 🚀 Enhanced Features (Version 2.0)
 
+### Core Functionality
 - **Site Information Management**: Configure location parameters including latitude, longitude, and solar resource data
 - **System Design**: Select from various panel types, inverters, and system configurations
 - **Energy Production Analysis**: Calculate monthly and annual energy production with performance ratios
@@ -11,13 +12,29 @@ A professional photovoltaic system design and analysis tool built with Next.js a
 - **Results Dashboard**: Complete system performance summary with environmental impact calculations
 - **Real-time Calculations**: All calculations update dynamically as parameters change
 
+### 🔬 Advanced PVsyst Integration
+- **Professional Loss Modeling**: Industry-standard loss calculations including soiling, thermal, wiring, and degradation
+- **Advanced Mode**: Toggle between simple and professional-grade analysis
+- **Cell Temperature Modeling**: NOCT-based temperature calculations with wind correction
+- **Incidence Angle Modifier (IAM)**: Advanced irradiance calculations with tilt and orientation factors
+- **Performance Ratio Analysis**: Detailed breakdown of all system losses
+- **PVsyst-Compatible Data**: Based on real project data from Star Oil Antipolo PV1 system
+
+### 📊 Enhanced Calculations
+- **Thermal Loss Modeling**: Dynamic cell temperature calculations based on ambient conditions and wind speed
+- **Degradation Analysis**: Age-based system performance with compound degradation factors
+- **Environmental Controls**: Ambient temperature, wind speed, soiling, and system age parameters
+- **Professional Module Database**: Real-world specifications including NOCT, temperature coefficients, and efficiency data
+- **Advanced Financial Modeling**: 25-year cash flow analysis with escalation and discount rates
+
 ## Technologies Used
 
-- **Next.js 15.5.5** - React framework with App Router
-- **React 19** - UI library with hooks
+- **Next.js 15.5.5** - React framework with App Router and Turbopack
+- **React 19** - UI library with hooks and concurrent features
 - **TypeScript** - Type safety and better development experience
 - **Tailwind CSS 4** - Utility-first CSS framework
 - **Lucide React** - Modern icon library
+- **PVsyst Methodology** - Industry-standard solar simulation algorithms
 
 ## Getting Started
 
@@ -97,6 +114,36 @@ Annual Production = System Size (kWp) × Annual Irradiance × Performance Ratio
 NPV = Σ(t=1 to 25) [Annual Savings × (1 + escalation)^t × degradation^t] / (1 + discount)^t - Initial Cost
 ```
 
+## 🔬 PVsyst Integration Details
+
+This application integrates professional-grade calculation methodologies based on PVsyst simulation standards:
+
+### Enhanced Module Database
+- **JKM 305M-60-V** (Jinkosolar) - Real project reference panel
+- **Temperature Coefficients** - Power, Voc, and Isc temperature dependencies
+- **NOCT Ratings** - Nominal Operating Cell Temperature for thermal modeling
+- **IV Characteristics** - Voc, Isc, Vmpp, and Impp parameters
+
+### Advanced Loss Calculations
+- **Soiling Losses** - User-configurable dust and dirt accumulation
+- **Thermal Losses** - Dynamic calculation based on cell temperature and ambient conditions
+- **DC Wiring Losses** - Resistance-based calculations with voltage drop modeling
+- **Module Quality and Mismatch** - Manufacturing tolerances and performance variations
+- **Degradation Modeling** - Age-based performance decline with compound calculations
+- **Incidence Angle Modifier** - Advanced light capture modeling
+
+### Environmental Modeling
+- **Wind Speed Correction** - Cell temperature adjustment based on cooling effects
+- **Ambient Temperature** - Real-time thermal loss calculations
+- **System Age** - Progressive degradation over system lifetime
+- **Irradiance Processing** - Tilt factor and azimuth optimization using Perez model
+
+### Financial Analysis
+- **25-Year Cash Flow** - Year-by-year production and savings calculations
+- **Degradation Modeling** - 0.4% annual power decline
+- **Escalation Rates** - Electricity price inflation modeling
+- **NPV and IRR** - Professional investment analysis metrics
+
 ## Project Structure
 
 ```
@@ -105,8 +152,12 @@ src/
 │   ├── layout.tsx          # Root layout with fonts and metadata
 │   ├── page.tsx            # Main page component
 │   └── globals.css         # Global styles and Tailwind imports
-└── components/
-    └── SolarPVDesigner.tsx # Main application component
+├── components/
+│   └── SolarPVDesigner.tsx # Main application component
+├── data/
+│   └── pvsystData.ts       # PVsyst simulation data and module/inverter databases
+└── lib/
+    └── lossCalculations.ts # Advanced loss calculation functions
 ```
 
 ## Configuration
